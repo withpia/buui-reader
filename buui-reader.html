@@ -1,0 +1,482 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>부의 봉투 이름 확인</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+KR:wght@400;600;700&family=Noto+Sans+KR:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --ink:#1a1a2e;--paper:#f5f0e8;--warm:#ede8dc;
+  --accent:#8b1a1a;--gold:#d4a017;--gray:#6b6b6b;
+  --border:#c9b99a;--shadow:0 4px 20px rgba(26,26,46,.1);
+}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+body{font-family:'Noto Sans KR',sans-serif;background:var(--paper);color:var(--ink);min-height:100vh;display:flex;flex-direction:column}
+body::before{content:'';position:fixed;inset:0;background-image:repeating-linear-gradient(0deg,transparent,transparent 39px,rgba(139,26,26,.04) 39px,rgba(139,26,26,.04) 40px),repeating-linear-gradient(90deg,transparent,transparent 39px,rgba(139,26,26,.04) 39px,rgba(139,26,26,.04) 40px);pointer-events:none;z-index:0}
+.wrap{position:relative;z-index:1;max-width:480px;margin:0 auto;width:100%;flex:1;display:flex;flex-direction:column}
+
+/* 헤더 */
+header{background:var(--ink);padding:18px 20px 14px;text-align:center;position:relative}
+header::after{content:'';position:absolute;bottom:0;left:0;right:0;height:3px;background:linear-gradient(90deg,var(--accent),var(--gold),var(--accent))}
+.h1{font-family:'Noto Serif KR',serif;font-size:26px;font-weight:700;letter-spacing:8px;color:var(--gold);display:block;margin-bottom:3px}
+.h2{font-size:11px;color:rgba(245,240,232,.55);letter-spacing:2px}
+
+/* 탭 */
+.tabs{display:flex;background:var(--ink);border-bottom:1px solid rgba(255,255,255,.08)}
+.tab{flex:1;padding:11px 6px;border:none;background:transparent;color:rgba(245,240,232,.45);font-family:'Noto Sans KR',sans-serif;font-size:12px;font-weight:500;cursor:pointer;border-bottom:2px solid transparent;letter-spacing:.5px;transition:all .2s}
+.tab.on{color:var(--gold);border-bottom-color:var(--gold)}
+
+.sec{display:none;flex:1;flex-direction:column;overflow-y:auto}
+.sec.on{display:flex}
+
+/* ── 입력 탭 ── */
+.input-wrap{padding:16px;display:flex;flex-direction:column;gap:14px}
+
+/* 미리보기 봉투 */
+.envelope{background:white;border-radius:12px;border:1px solid var(--border);padding:20px;text-align:center;box-shadow:var(--shadow)}
+.env-label{font-size:11px;color:var(--gray);letter-spacing:2px;margin-bottom:10px}
+.env-name{font-family:'Noto Serif KR',serif;font-size:36px;font-weight:700;color:var(--ink);letter-spacing:8px;min-height:52px;display:flex;align-items:center;justify-content:center;gap:4px}
+.env-slot{min-width:36px;text-align:center;border-bottom:2px solid var(--border);padding-bottom:2px;transition:border-color .2s}
+.env-slot.active{border-color:var(--accent)}
+.env-arrow{font-size:20px;color:var(--border);margin:6px 0;display:block}
+.env-korean{font-family:'Noto Serif KR',serif;font-size:28px;font-weight:600;color:var(--accent);letter-spacing:6px;min-height:42px}
+
+/* 지우기 버튼 */
+.del-row{display:flex;gap:8px}
+.btn-del{flex:1;padding:10px;border:1.5px solid var(--border);border-radius:8px;background:transparent;color:var(--gray);font-size:13px;cursor:pointer;transition:all .15s}
+.btn-del:active{background:var(--warm);border-color:var(--accent);color:var(--accent)}
+.btn-del-all{padding:10px 14px;border:1.5px solid var(--border);border-radius:8px;background:transparent;color:var(--gray);font-size:13px;cursor:pointer}
+.btn-del-all:active{background:#fee;border-color:var(--accent);color:var(--accent)}
+
+/* 한자 선택 패널 */
+.picker{background:white;border-radius:12px;border:1px solid var(--border);overflow:hidden;box-shadow:var(--shadow)}
+.picker-tabs{display:flex;background:#f8f8f8;border-bottom:1px solid var(--border)}
+.ptab{flex:1;padding:10px 4px;border:none;background:transparent;font-size:12px;color:var(--gray);cursor:pointer;border-bottom:2px solid transparent;font-family:'Noto Sans KR',sans-serif;transition:all .2s}
+.ptab.on{color:var(--accent);border-bottom-color:var(--accent);background:white;font-weight:500}
+
+/* 검색 */
+.search-box{padding:10px 12px;border-bottom:1px solid var(--border);display:flex;gap:8px;align-items:center}
+.search-in{flex:1;padding:8px 12px;border:1.5px solid var(--border);border-radius:20px;font-family:'Noto Sans KR',sans-serif;font-size:14px;outline:none;background:var(--paper)}
+.search-in:focus{border-color:var(--accent)}
+.search-hint{font-size:11px;color:var(--gray)}
+
+/* 한자 그리드 */
+.hanja-grid{display:grid;grid-template-columns:repeat(6,1fr);gap:3px;padding:8px;max-height:260px;overflow-y:auto}
+.hc{padding:10px 2px;border:1px solid transparent;border-radius:6px;text-align:center;cursor:pointer;transition:all .15s;background:transparent}
+.hc:active,.hc.sel{background:var(--accent);border-color:var(--accent);color:white}
+.hc-han{font-family:'Noto Serif KR',serif;font-size:20px;display:block;line-height:1.2}
+.hc-kor{font-size:9px;color:var(--gray);display:block;margin-top:1px}
+.hc.sel .hc-kor{color:rgba(255,255,255,.7)}
+
+/* 부의금 + 저장 */
+.amount-box{background:white;border-radius:12px;border:1px solid var(--border);padding:16px;box-shadow:var(--shadow)}
+.amount-row{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.amount-label{font-size:13px;color:var(--gray);min-width:50px}
+.amount-in{flex:1;padding:10px 12px;border:1.5px solid var(--border);border-radius:6px;font-size:15px;font-weight:500;text-align:right;outline:none;background:var(--paper);font-family:'Noto Sans KR',sans-serif}
+.amount-in:focus{border-color:var(--accent)}
+.amount-unit{font-size:13px;color:var(--gray)}
+.qa{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.qb{padding:6px 11px;border:1.5px solid var(--border);border-radius:20px;background:transparent;font-size:12px;color:var(--gray);cursor:pointer;transition:all .15s}
+.qb:active{background:var(--accent);border-color:var(--accent);color:white}
+.note-in{width:100%;padding:9px 12px;border:1.5px solid var(--border);border-radius:6px;font-family:'Noto Sans KR',sans-serif;font-size:13px;background:var(--paper);outline:none;resize:none;margin-bottom:12px}
+.note-in:focus{border-color:var(--accent)}
+.btn-save{width:100%;padding:14px;border:none;border-radius:8px;background:linear-gradient(135deg,var(--accent),#6b1414);color:white;font-family:'Noto Serif KR',serif;font-size:15px;font-weight:600;cursor:pointer;letter-spacing:2px;transition:opacity .2s,transform .1s}
+.btn-save:active{opacity:.85;transform:scale(.98)}
+
+/* ── 기록 탭 ── */
+.rec-wrap{padding:16px;display:flex;flex-direction:column;gap:12px}
+.rec-sum{background:var(--ink);color:white;border-radius:12px;padding:16px 20px;display:flex;justify-content:space-between;align-items:center}
+.sl .lb{font-size:11px;color:rgba(255,255,255,.45);letter-spacing:2px;margin-bottom:3px}
+.sl .cn{font-family:'Noto Serif KR',serif;font-size:26px;font-weight:700}
+.sl .cn span{font-size:13px;font-weight:300}
+.sr .lb{font-size:11px;color:rgba(255,255,255,.45);letter-spacing:2px;margin-bottom:3px;text-align:right}
+.sr .tt{font-size:20px;font-weight:700;color:var(--gold);text-align:right}
+.rec-list{display:flex;flex-direction:column;gap:8px}
+.empty{text-align:center;padding:44px 20px;color:var(--gray)}
+.empty .ei{font-size:36px;margin-bottom:10px;display:block}
+.empty p{font-size:13px;line-height:1.8}
+.ri{background:white;border-radius:10px;padding:14px 16px;border:1px solid var(--border);display:flex;align-items:center;gap:10px;animation:up .2s ease}
+@keyframes up{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+.rnum{width:26px;height:26px;border-radius:50%;background:var(--paper);border:1px solid var(--border);display:flex;align-items:center;justify-content:center;font-size:11px;color:var(--gray);flex-shrink:0}
+.rname{flex:1}
+.rh{font-family:'Noto Serif KR',serif;font-size:18px;font-weight:600;letter-spacing:3px}
+.rk{font-size:12px;color:var(--accent);letter-spacing:1px;margin-top:1px}
+.rm{font-size:11px;color:var(--gray);margin-top:2px}
+.rright{text-align:right}
+.ra{font-size:15px;font-weight:700}
+.rt{font-size:10px;color:var(--gray);margin-top:2px}
+.rdel{width:26px;height:26px;border-radius:50%;border:1px solid #ddd;background:transparent;color:#ccc;cursor:pointer;font-size:14px;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.rdel:active{background:#fee;border-color:var(--accent);color:var(--accent)}
+.btn-clr{padding:10px;border:1.5px solid #ddd;border-radius:8px;background:transparent;color:var(--gray);font-size:13px;cursor:pointer;width:100%}
+.btn-clr:active{border-color:var(--accent);color:var(--accent)}
+
+/* 토스트 */
+.toast{position:fixed;bottom:28px;left:50%;transform:translateX(-50%) translateY(16px);background:var(--ink);color:white;padding:9px 18px;border-radius:20px;font-size:13px;opacity:0;transition:all .25s;z-index:200;white-space:nowrap;border-left:3px solid var(--gold)}
+.toast.on{opacity:1;transform:translateX(-50%) translateY(0)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <span class="h1">賻儀</span>
+    <div class="h2">봉투 이름 확인 · 부의금 기록</div>
+  </header>
+  <div class="tabs">
+    <button class="tab on" onclick="goTab('in')">✍️ 이름 입력</button>
+    <button class="tab" onclick="goTab('rec')">📋 기록 <span id="bdg"></span></button>
+  </div>
+
+  <!-- 입력 탭 -->
+  <div class="sec on" id="s-in">
+    <div class="input-wrap">
+
+      <!-- 미리보기 -->
+      <div class="envelope">
+        <div class="env-label">봉투 이름</div>
+        <div class="env-name">
+          <span class="env-slot" id="sl0" onclick="setActive(0)">　</span>
+          <span class="env-slot" id="sl1" onclick="setActive(1)">　</span>
+          <span class="env-slot" id="sl2" onclick="setActive(2)">　</span>
+        </div>
+        <span class="env-arrow">↓</span>
+        <div class="env-korean" id="korean">　</div>
+      </div>
+
+      <!-- 지우기 -->
+      <div class="del-row">
+        <button class="btn-del" onclick="delOne()">← 한 글자 지우기</button>
+        <button class="btn-del-all" onclick="delAll()">전체</button>
+      </div>
+
+      <!-- 한자 선택 -->
+      <div class="picker">
+        <div class="picker-tabs">
+          <button class="ptab on" onclick="showCat('성씨')">성씨</button>
+          <button class="ptab" onclick="showCat('이름')">이름</button>
+          <button class="ptab" onclick="showCat('검색')">🔍 검색</button>
+        </div>
+        <div id="search-area" style="display:none">
+          <div class="search-box">
+            <input class="search-in" id="search-in" placeholder="한글 음독 입력 (예: 김, 민, 준)" oninput="doSearch()" maxlength="2">
+          </div>
+        </div>
+        <div class="hanja-grid" id="grid"></div>
+      </div>
+
+      <!-- 부의금 + 저장 -->
+      <div class="amount-box">
+        <div class="amount-row">
+          <span class="amount-label">부의금</span>
+          <input type="number" class="amount-in" id="amt" placeholder="0" inputmode="numeric">
+          <span class="amount-unit">원</span>
+        </div>
+        <div class="qa">
+          <button class="qb" onclick="sa(30000)">3만</button>
+          <button class="qb" onclick="sa(50000)">5만</button>
+          <button class="qb" onclick="sa(100000)">10만</button>
+          <button class="qb" onclick="sa(200000)">20만</button>
+          <button class="qb" onclick="sa(300000)">30만</button>
+          <button class="qb" onclick="sa(500000)">50만</button>
+        </div>
+        <textarea class="note-in" id="note" rows="2" placeholder="메모 (관계, 연락처 등)"></textarea>
+        <button class="btn-save" onclick="save()">기록 저장</button>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- 기록 탭 -->
+  <div class="sec" id="s-rec">
+    <div class="rec-wrap">
+      <div class="rec-sum">
+        <div class="sl"><div class="lb">총 인원</div><div class="cn" id="sc">0<span>명</span></div></div>
+        <div class="sr"><div class="lb">합계</div><div class="tt" id="st">0원</div></div>
+      </div>
+      <div class="rec-list" id="rl"></div>
+      <button class="btn-clr" id="bcl" onclick="clrAll()" style="display:none">전체 삭제</button>
+    </div>
+  </div>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+// ── 법정 인명용 한자 데이터 ──
+// 성씨 한자
+const SUNG = [
+  ['金','김'],['李','이'],['朴','박'],['崔','최'],['鄭','정'],
+  ['姜','강'],['趙','조'],['尹','윤'],['張','장'],['林','임'],
+  ['韓','한'],['吳','오'],['徐','서'],['申','신'],['權','권'],
+  ['黃','황'],['安','안'],['宋','송'],['柳','류'],['洪','홍'],
+  ['全','전'],['高','고'],['文','문'],['孫','손'],['梁','양'],
+  ['白','백'],['許','허'],['南','남'],['沈','심'],['劉','유'],
+  ['盧','노'],['曺','조'],['河','하'],['蔡','채'],['丁','정'],
+  ['田','전'],['秦','진'],['邊','변'],['魚','어'],['具','구'],
+  ['禹','우'],['池','지'],['千','천'],['陳','진'],['廉','염'],
+  ['成','성'],['方','방'],['康','강'],['車','차'],['都','도'],
+  ['卞','변'],['表','표'],['明','명'],['嚴','엄'],['夫','부'],
+  ['太','태'],['芮','예'],['房','방'],['龍','용'],['庾','유'],
+  ['葛','갈'],['琴','금'],['陸','육'],['鞠','국'],['奇','기'],
+  ['羅','나'],['辛','신'],['皮','피'],['智','지'],['殷','은'],
+  ['馬','마'],['吉','길'],['余','여'],['秋','추'],['潘','반'],
+];
+
+// 이름 한자 (음독별로 정리)
+const IREUM = [
+  // ㄱ
+  ['光','광'],['廣','광'],['珏','각'],['珪','규'],['奎','규'],['圭','규'],
+  ['基','기'],['琪','기'],['棋','기'],['起','기'],['淇','기'],['璣','기'],
+  ['根','근'],['槿','근'],['勤','근'],['謹','근'],
+  ['建','건'],['健','건'],['乾','건'],
+  ['景','경'],['慶','경'],['敬','경'],['璟','경'],['炅','경'],['耿','경'],
+  ['高','고'],['固','고'],
+  ['功','공'],['恭','공'],
+  ['坤','곤'],
+  ['貴','귀'],
+  ['克','극'],['極','극'],
+  ['錦','금'],['金','금'],
+  // ㄴ
+  ['南','남'],['男','남'],
+  ['能','능'],
+  // ㄷ
+  ['大','대'],['代','대'],
+  ['德','덕'],
+  ['道','도'],['度','도'],
+  ['東','동'],['棟','동'],['同','동'],
+  ['斗','두'],['枓','두'],
+  // ㄹ
+  ['樂','락'],['洛','락'],['珞','락'],
+  ['蘭','란'],['欄','란'],
+  ['龍','룡'],
+  ['律','률'],
+  ['隆','륭'],
+  // ㅁ
+  ['滿','만'],
+  ['明','명'],['鳴','명'],
+  ['敏','민'],['民','민'],['珉','민'],['旻','민'],['玟','민'],['旼','민'],
+  ['武','무'],['茂','무'],
+  ['文','문'],
+  ['美','미'],
+  // ㅂ
+  ['博','박'],['珀','박'],
+  ['範','범'],['凡','범'],
+  ['炳','병'],['秉','병'],['丙','병'],
+  ['福','복'],['馥','복'],
+  ['奉','봉'],['鳳','봉'],
+  ['彬','빈'],['斌','빈'],['賓','빈'],
+  // ㅅ
+  ['山','산'],
+  ['祥','상'],['相','상'],['尙','상'],['商','상'],['翔','상'],
+  ['碩','석'],['錫','석'],['奭','석'],['晳','석'],
+  ['善','선'],['宣','선'],['璇','선'],['瑄','선'],
+  ['星','성'],['成','성'],['聖','성'],['晟','성'],['誠','성'],
+  ['世','세'],['洗','세'],
+  ['秀','수'],['洙','수'],['壽','수'],['修','수'],['守','수'],['樹','수'],['燧','수'],
+  ['淳','순'],['純','순'],['舜','순'],['珣','순'],
+  ['承','승'],['昇','승'],['勝','승'],
+  ['始','시'],['時','시'],
+  ['信','신'],
+  // ㅇ
+  ['雅','아'],
+  ['亮','량'],['良','량'],['梁','량'],
+  ['然','연'],['妍','연'],['娟','연'],['燕','연'],['延','연'],['淵','연'],
+  ['英','영'],['永','영'],['榮','영'],['泳','영'],['潁','영'],['瑩','영'],['暎','영'],
+  ['藝','예'],['叡','예'],['譽','예'],
+  ['完','완'],['玩','완'],
+  ['勇','용'],['容','용'],['庸','용'],
+  ['宇','우'],['祐','우'],['佑','우'],['瑀','우'],
+  ['雄','웅'],
+  ['元','원'],['源','원'],['遠','원'],['圓','원'],['院','원'],
+  ['月','월'],
+  ['允','윤'],['潤','윤'],['胤','윤'],
+  ['義','의'],['毅','의'],
+  ['仁','인'],['寅','인'],['麟','인'],['璘','인'],
+  ['一','일'],['逸','일'],['鎰','일'],
+  // ㅈ
+  ['長','장'],['璋','장'],['章','장'],['壯','장'],
+  ['在','재'],['宰','재'],['載','재'],['才','재'],['哉','재'],
+  ['正','정'],['貞','정'],['廷','정'],['禎','정'],['晶','정'],['楨','정'],
+  ['鍾','종'],['宗','종'],['鐘','종'],
+  ['俊','준'],['準','준'],['峻','준'],['晙','준'],['濬','준'],['駿','준'],
+  ['仲','중'],['重','중'],
+  ['志','지'],['地','지'],['智','지'],['祉','지'],
+  ['眞','진'],['進','진'],['鎭','진'],['珍','진'],['振','진'],['晉','진'],
+  // ㅊ
+  ['燦','찬'],['贊','찬'],['璨','찬'],['瓚','찬'],
+  ['昌','창'],['暢','창'],
+  ['喆','철'],['哲','철'],['澈','철'],
+  ['天','천'],['泉','천'],
+  ['崔','최'],
+  ['春','춘'],
+  ['忠','충'],
+  // ㅋ
+  // ㅌ
+  ['泰','태'],['太','태'],['兌','태'],
+  // ㅍ
+  ['豊','풍'],
+  ['彼','피'],
+  // ㅎ
+  ['鶴','학'],
+  ['漢','한'],
+  ['海','해'],['垓','해'],
+  ['赫','혁'],['奕','혁'],
+  ['賢','현'],['炫','현'],['鉉','현'],['顯','현'],['玄','현'],
+  ['亨','형'],['炯','형'],['瀅','형'],['瑩','형'],
+  ['浩','호'],['昊','호'],['鎬','호'],['虎','호'],['豪','호'],
+  ['弘','홍'],['洪','홍'],
+  ['和','화'],['華','화'],
+  ['桓','환'],['煥','환'],['渙','환'],
+  ['熙','희'],['希','희'],['喜','희'],['禧','희'],
+  ['勳','훈'],['薰','훈'],
+  ['欽','흠'],
+  ['興','흥'],
+];
+
+// 전체 = 성씨 + 이름 합산
+const ALL = [...SUNG.map(([h,k])=>({h,k,cat:'성씨'})), ...IREUM.map(([h,k])=>({h,k,cat:'이름'}))];
+
+// ── 상태 ──
+let slots = ['','',''];   // 한자
+let slotK = ['','',''];   // 한글
+let cur = 0;              // 현재 선택 슬롯 (0~2)
+let curCat = '성씨';
+let recs = JSON.parse(localStorage.getItem('buui4')||'[]');
+
+// ── 슬롯 UI ──
+function setActive(i){
+  cur = i;
+  document.querySelectorAll('.env-slot').forEach((el,j)=>el.classList.toggle('active',j===i));
+}
+setActive(0);
+
+function renderSlots(){
+  for(let i=0;i<3;i++){
+    const el = document.getElementById('sl'+i);
+    el.textContent = slots[i] || '　';
+  }
+  const k = slotK.join('').trim();
+  document.getElementById('korean').textContent = k || '　';
+}
+
+function pickHanja(h, k){
+  slots[cur] = h;
+  slotK[cur] = k;
+  renderSlots();
+  // 다음 슬롯으로 자동 이동
+  if(cur < 2) setActive(cur+1);
+}
+
+function delOne(){
+  slots[cur] = '';
+  slotK[cur] = '';
+  renderSlots();
+  if(cur > 0) setActive(cur-1);
+}
+
+function delAll(){
+  slots=['','',''];slotK=['','',''];
+  renderSlots();setActive(0);
+}
+
+// ── 그리드 렌더 ──
+function renderGrid(list){
+  const g = document.getElementById('grid');
+  if(!list.length){g.innerHTML='<div style="grid-column:1/-1;text-align:center;padding:20px;color:var(--gray);font-size:13px">결과 없음</div>';return;}
+  g.innerHTML = list.map(({h,k})=>`
+    <div class="hc" onclick="pickHanja('${h}','${k}')">
+      <span class="hc-han">${h}</span>
+      <span class="hc-kor">${k}</span>
+    </div>`).join('');
+}
+
+function showCat(cat){
+  curCat = cat;
+  document.querySelectorAll('.ptab').forEach((b,i)=>b.classList.toggle('on',['성씨','이름','검색'][i]===cat));
+  const sa = document.getElementById('search-area');
+  if(cat==='검색'){
+    sa.style.display='block';
+    document.getElementById('search-in').value='';
+    renderGrid([]);
+  } else {
+    sa.style.display='none';
+    const list = cat==='성씨' ? SUNG.map(([h,k])=>({h,k})) : IREUM.map(([h,k])=>({h,k}));
+    renderGrid(list);
+  }
+}
+
+function doSearch(){
+  const q = document.getElementById('search-in').value.trim();
+  if(!q){renderGrid([]);return;}
+  const res = ALL.filter(({k})=>k.includes(q));
+  renderGrid(res);
+}
+
+// 초기 그리드
+renderGrid(SUNG.map(([h,k])=>({h,k})));
+
+// ── 금액 ──
+function sa(v){document.getElementById('amt').value=v;}
+
+// ── 저장 ──
+function save(){
+  const hanja = slots.filter(s=>s).join('');
+  const korean = slotK.filter(s=>s).join('');
+  if(!hanja){toast('이름을 입력해 주세요');return;}
+  const amt = parseInt(document.getElementById('amt').value)||0;
+  const note = document.getElementById('note').value.trim();
+  recs.unshift({id:Date.now(),hanja,korean,amount:amt,note,
+    time:new Date().toLocaleTimeString('ko-KR',{hour:'2-digit',minute:'2-digit'})});
+  localStorage.setItem('buui4',JSON.stringify(recs));
+  badge();
+  toast('✓ '+korean+' ('+hanja+') 기록 완료');
+  delAll();
+  document.getElementById('amt').value='';
+  document.getElementById('note').value='';
+}
+
+// ── 기록 ──
+function renderRec(){
+  const total=recs.reduce((s,r)=>s+(r.amount||0),0);
+  document.getElementById('sc').innerHTML=recs.length+'<span>명</span>';
+  document.getElementById('st').textContent=total.toLocaleString()+'원';
+  document.getElementById('bcl').style.display=recs.length?'block':'none';
+  const l=document.getElementById('rl');
+  if(!recs.length){l.innerHTML='<div class="empty"><span class="ei">📝</span><p>아직 기록이 없습니다<br>이름을 입력하고 저장해 보세요</p></div>';return;}
+  l.innerHTML=recs.map((r,i)=>`
+    <div class="ri">
+      <div class="rnum">${recs.length-i}</div>
+      <div class="rname">
+        <div class="rh">${r.hanja}</div>
+        <div class="rk">${r.korean}</div>
+        ${r.note?`<div class="rm">${r.note}</div>`:''}
+      </div>
+      <div class="rright">
+        <div class="ra">${(r.amount||0).toLocaleString()}원</div>
+        <div class="rt">${r.time}</div>
+      </div>
+      <button class="rdel" onclick="del(${r.id})">×</button>
+    </div>`).join('');
+}
+function del(id){recs=recs.filter(r=>r.id!==id);localStorage.setItem('buui4',JSON.stringify(recs));badge();renderRec();}
+function clrAll(){if(!confirm('모든 기록을 삭제할까요?'))return;recs=[];localStorage.setItem('buui4','[]');badge();renderRec();}
+function badge(){document.getElementById('bdg').textContent=recs.length?`(${recs.length})`:''}
+
+// ── 탭 ──
+function goTab(t){
+  document.querySelectorAll('.tab').forEach((b,i)=>b.classList.toggle('on',['in','rec'][i]===t));
+  document.querySelectorAll('.sec').forEach(s=>s.classList.remove('on'));
+  document.getElementById('s-'+t).classList.add('on');
+  if(t==='rec') renderRec();
+}
+
+// ── 토스트 ──
+function toast(msg){
+  const t=document.getElementById('toast');
+  t.textContent=msg;t.classList.add('on');
+  setTimeout(()=>t.classList.remove('on'),2300);
+}
+
+badge();
+</script>
+</body>
+</html>
