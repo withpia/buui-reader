@@ -230,10 +230,10 @@ header::after{content:'';position:absolute;bottom:0;left:0;right:0;height:3px;ba
 <!-- 설정 모달 (API 키) -->
 <div class="modal-bg" id="modal-bg">
 <div class="modal">
-<h3>Claude API 키 설정</h3>
-<p>사진 인식 기능은 Claude API를 사용합니다. 발급받은 API 키를 입력하면 이 기기에만 저장되며(localStorage), 서버로 전송되지 않습니다.<br><br>
-<b>주의:</b> 이 키는 브라우저에서 직접 호출되므로, 다른 사람과 공유하는 기기에서는 사용을 피하고, Anthropic Console에서 이 키에 사용량 한도를 걸어두는 걸 권장합니다.</p>
-<input type="password" id="api-key-in" placeholder="sk-ant-...">
+<h3>Google Vision API 키 설정</h3>
+<p>사진 인식 기능은 Google Cloud Vision API를 사용합니다. 파킹가드에서 쓰던 키를 그대로 재사용해도 됩니다. 입력한 키는 이 기기에만 저장되며(localStorage), 서버로 전송되지 않습니다.<br><br>
+<b>주의:</b> 구글 클라우드 콘솔에서 이 키에 "HTTP 리퍼러 제한(withpia.github.io/*)"을 걸어두면 더 안전합니다.</p>
+<input type="password" id="api-key-in" placeholder="AIzaSy...">
 <div class="modal-row">
 <button class="mb-cancel" onclick="closeSettings()">취소</button>
 <button class="mb-save" onclick="saveApiKey()">저장</button>
@@ -546,7 +546,7 @@ document.getElementById('overlay').classList.remove('on');
 
 async function handlePhoto(event){
 const file = event.target.files[0];
-event.target.value = ''; // 같은 파일 다시 선택 가능하도록 초기화
+event.target.value = '';
 if(!file) return;
 
 const apiKey = localStorage.getItem('buui_api_key');
@@ -558,10 +558,10 @@ return;
 
 showOverlay('사진 축소 중...');
 try{
-const {base64, mediaType} = await resizeImageToBase64(file, 900);
-showOverlay('한자 인식 중... (Claude Vision)');
-const result = await callClaudeVision(base64, mediaType, apiKey);
-applyVisionResult(result);
+const base64 = await resizeImageToBase64(file, 1000);
+showOverlay('한자 인식 중... (Google Vision)');
+const rawText = await callGoogleVision(base64, apiKey);
+applyVisionResult(rawText);
 }catch(err){
 console.error(err);
 toast('인식 실패: ' + (err.message || '알 수 없는 오류'));
@@ -587,89 +587,91 @@ const canvas = document.createElement('canvas');
 canvas.width = width; canvas.height = height;
 const ctx = canvas.getContext('2d');
 ctx.drawImage(img, 0, 0, width, height);
-const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
-resolve({base64: dataUrl.split(',')[1], mediaType: 'image/jpeg'});
+const dataUrl = canvas.toDataURL('image/jpeg', 0.9);
+resolve(dataUrl.split(',')[1]);
 };
 img.onerror = () => reject(new Error('이미지를 불러올 수 없습니다'));
 reader.readAsDataURL(file);
 });
 }
 
-// Claude API 호출 (브라우저 직접 호출)
-async function callClaudeVision(base64, mediaType, apiKey){
-const prompt = `이 사진은 한국 부의금(조의금) 봉투 사진입니다. 봉투 앞면에 한자로 쓰여진 사람 이름을 찾아주세요.
-- 보통 성씨 1글자 + 이름 1~2글자로 총 2~4글자입니다.
-- "拜上", "謹弔", "賻儀" 같은 인사말/제목 문구는 이름이 아니니 제외하세요.
-- 찾은 한자 이름과, 그 한글 음독을 아래 JSON 형식으로만 답하세요. 다른 설명, 마크다운, 코드블록 없이 JSON 객체 하나만 출력하세요.
-- 이름을 전혀 찾을 수 없으면 hanja와 korean을 빈 문자열로 두세요.
-
-{"hanja":"漢字이름","korean":"한글음독"}`;
-
-const res = await fetch('https://api.anthropic.com/v1/messages', {
+// Google Cloud Vision API 호출 — DOCUMENT_TEXT_DETECTION
+async function callGoogleVision(base64, apiKey){
+const res = await fetch(`https://vision.googleapis.com/v1/images:annotate?key=${apiKey}`, {
 method: 'POST',
-headers: {
-'Content-Type': 'application/json',
-'x-api-key': apiKey,
-'anthropic-version': '2023-06-01',
-'anthropic-dangerous-direct-browser-access': 'true'
-},
+headers: { 'Content-Type': 'application/json' },
 body: JSON.stringify({
-model: 'claude-haiku-4-5-20251001',
-max_tokens: 300,
-messages: [{
-role: 'user',
-content: [
-{ type: 'image', source: { type: 'base64', media_type: mediaType, data: base64 } },
-{ type: 'text', text: prompt }
-]
+requests: [{
+image: { content: base64 },
+features: [{ type: 'DOCUMENT_TEXT_DETECTION', maxResults: 1 }],
+imageContext: { languageHints: ['zh', 'ko'] }
 }]
 })
 });
 
 if(!res.ok){
-const errText = await res.text().catch(()=> '');
-if(res.status === 401) throw new Error('API 키가 올바르지 않습니다');
-if(res.status === 429) throw new Error('사용량 한도 초과 (잠시 후 다시 시도)');
+if(res.status === 400) throw new Error('요청 오류 (API 키 확인)');
+if(res.status === 403) throw new Error('API 키가 올바르지 않거나 권한이 없습니다');
 throw new Error('API 오류 (' + res.status + ')');
 }
 
 const data = await res.json();
-const textBlock = (data.content || []).find(c => c.type === 'text');
-if(!textBlock) throw new Error('응답에서 텍스트를 찾을 수 없습니다');
-
-let raw = textBlock.text.trim();
-// 혹시 코드블록으로 감싸져 오면 제거
-raw = raw.replace(/^```json\s*/i, '').replace(/^```\s*/,'').replace(/```\s*$/,'').trim();
-
-let parsed;
-try{
-parsed = JSON.parse(raw);
-}catch(e){
-throw new Error('인식 결과를 해석할 수 없습니다');
-}
-return parsed;
+if(data.error) throw new Error(data.error.message || 'Vision API 오류');
+const text = data.responses?.[0]?.fullTextAnnotation?.text || '';
+if(!text) throw new Error('텍스트를 찾지 못했습니다');
+return text;
 }
 
-function applyVisionResult(result){
-const hanja = (result.hanja || '').trim();
-const korean = (result.korean || '').trim();
+// 인사말/의례 문구로 흔히 쓰이는 한자 — 이름 후보에서 제외
+const CEREMONY_WORDS = ['賻儀','謹弔','拜上','謹拜','哭拜','再拜',
+'謹悼','追慕','追悼','弔問','弔慰','弔意','奠儀','香典','謹啓','敬弔',
+'謹呈','薄禮','薄儀','儀','謹','拜','上','弔','奠','悼'];
+
+// Vision API 원문 텍스트에서 이름으로 보이는 한자 후보 추출
+function extractNameFromOCR(rawText){
+const lines = rawText.split('\n').map(l => l.trim()).filter(Boolean);
+let bestCandidate = '';
+
+for(const line of lines){
+let hanChars = (line.match(/[\u4e00-\u9fff]/g) || []).join('');
+if(!hanChars) continue;
+for(const w of CEREMONY_WORDS){
+hanChars = hanChars.split(w).join('');
+}
+if(hanChars.length < 2 || hanChars.length > 4) continue;
+if(!bestCandidate || hanChars.length <= 3){
+bestCandidate = hanChars;
+if(hanChars.length <= 3) break;
+}
+}
+return bestCandidate.slice(0,3);
+}
+
+function applyVisionResult(rawText){
+const hanja = extractNameFromOCR(rawText);
 
 if(!hanja){
 toast('이름을 찾지 못했어요. 다시 촬영하거나 직접 선택해 주세요');
+console.log('OCR 원문:', rawText);
 return;
 }
 
-const hChars = Array.from(hanja).slice(0,3);
-const kChars = Array.from(korean).slice(0,3);
+const hChars = Array.from(hanja);
+const kChars = hChars.map(h => {
+const found = ALL.find(item => item.h === h);
+return found ? found.k : '?';
+});
 
 delAll();
 for(let i=0;i<hChars.length;i++){
 slots[i] = hChars[i];
-slotK[i] = kChars[i] || '';
+slotK[i] = kChars[i];
 }
 renderSlots();
 setActive(Math.min(hChars.length,2));
-toast('✓ 인식됨: ' + hanja + (korean ? ' ('+korean+')' : '') + ' — 틀리면 직접 눌러 수정하세요');
+const korean = kChars.join('');
+const hasUnknown = kChars.includes('?');
+toast('✓ 인식됨: ' + hanja + (hasUnknown ? ' (일부 음독 불명 — 확인)' : ' ('+korean+')'));
 }
 
 badge();
