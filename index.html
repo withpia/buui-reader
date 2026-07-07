@@ -230,10 +230,10 @@ header::after{content:'';position:absolute;bottom:0;left:0;right:0;height:3px;ba
 <!-- 설정 모달 (API 키) -->
 <div class="modal-bg" id="modal-bg">
 <div class="modal">
-<h3>Google Vision API 키 설정</h3>
-<p>사진 인식 기능은 Google Cloud Vision API를 사용합니다. 파킹가드에서 쓰던 키를 그대로 재사용해도 됩니다. 입력한 키는 이 기기에만 저장되며(localStorage), 서버로 전송되지 않습니다.<br><br>
-<b>주의:</b> 구글 클라우드 콘솔에서 이 키에 "HTTP 리퍼러 제한(withpia.github.io/*)"을 걸어두면 더 안전합니다.</p>
-<input type="password" id="api-key-in" placeholder="AIzaSy...">
+<h3>Claude API 키 설정</h3>
+<p>사진 인식 기능은 Anthropic Claude Vision API를 사용합니다. platform.claude.com/settings/keys 에서 발급받은 키를 입력하세요. 입력한 키는 이 기기에만 저장되며(localStorage), 서버로 전송되지 않습니다.<br><br>
+<b>주의:</b> 이 방식은 브라우저에 키가 노출되는 구조라 개인용으로만 사용하세요.</p>
+<input type="password" id="api-key-in" placeholder="sk-ant-...">
 <div class="modal-row">
 <button class="mb-cancel" onclick="closeSettings()">취소</button>
 <button class="mb-save" onclick="saveApiKey()">저장</button>
@@ -770,8 +770,8 @@ return;
 showOverlay('사진 축소 중...');
 try{
 const base64 = await resizeImageToBase64(file, 1000);
-showOverlay('한자 인식 중... (Google Vision)');
-const rawText = await callGoogleVision(base64, apiKey);
+showOverlay('한자 인식 중... (Claude Vision)');
+const rawText = await callClaudeVision(base64, apiKey);
 applyVisionResult(rawText);
 }catch(err){
 console.error(err);
@@ -806,29 +806,48 @@ reader.readAsDataURL(file);
 });
 }
 
-// Google Cloud Vision API 호출 — DOCUMENT_TEXT_DETECTION
-async function callGoogleVision(base64, apiKey){
-const res = await fetch(`https://vision.googleapis.com/v1/images:annotate?key=${apiKey}`, {
+// Claude Vision API 호출 — 봉투 이름 판독 (세로쓰기 + 붓글씨 대응)
+async function callClaudeVision(base64, apiKey){
+const prompt = `이 이미지는 부의금(조의금) 봉투입니다. 봉투에 적힌 사람 이름을 정확히 읽어주세요.
+
+주의사항:
+- 이름은 세로로 쓰여 있는 경우가 많습니다. 세로쓰기라면 위에서 아래로, (여러 줄이면) 오른쪽에서 왼쪽 순서로 읽으세요.
+- 인쇄체가 아닌 붓글씨(초서/행서 등 흘려 쓴 글씨)도 최대한 정확히 판독하세요.
+- 賻儀, 謹弔, 拜上, 謹拜 같은 인사말/의례 문구는 이름이 아니니 제외하고, 실제 사람 이름(성+이름)만 찾아주세요.
+- 한자 성 + 한글 이름이 섞여 있는 경우도 있습니다.
+- 다른 설명 없이, 인식된 이름 글자만 한 줄로 출력하세요. 여러 후보가 보이면 가장 가능성 높은 것 하나만 출력하세요.`;
+
+const res = await fetch('https://api.anthropic.com/v1/messages', {
 method: 'POST',
-headers: { 'Content-Type': 'application/json' },
+headers: {
+'Content-Type': 'application/json',
+'x-api-key': apiKey,
+'anthropic-version': '2023-06-01',
+'anthropic-dangerous-direct-browser-access': 'true'
+},
 body: JSON.stringify({
-requests: [{
-image: { content: base64 },
-features: [{ type: 'DOCUMENT_TEXT_DETECTION', maxResults: 1 }],
-imageContext: { languageHints: ['zh', 'ko'] }
+model: 'claude-sonnet-5',
+max_tokens: 300,
+messages: [{
+role: 'user',
+content: [
+{ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: base64 } },
+{ type: 'text', text: prompt }
+]
 }]
 })
 });
 
 if(!res.ok){
-if(res.status === 400) throw new Error('요청 오류 (API 키 확인)');
-if(res.status === 403) throw new Error('API 키가 올바르지 않거나 권한이 없습니다');
-throw new Error('API 오류 (' + res.status + ')');
+const errData = await res.json().catch(()=>({}));
+if(res.status === 401) throw new Error('API 키가 올바르지 않습니다');
+if(res.status === 429) throw new Error('요청이 너무 많습니다. 잠시 후 다시 시도해주세요');
+throw new Error(errData.error?.message || 'API 오류 (' + res.status + ')');
 }
 
 const data = await res.json();
-if(data.error) throw new Error(data.error.message || 'Vision API 오류');
-const text = data.responses?.[0]?.fullTextAnnotation?.text || '';
+if(data.error) throw new Error(data.error.message || 'Claude API 오류');
+const text = (data.content || []).find(c => c.type === 'text')?.text?.trim() || '';
 if(!text) throw new Error('텍스트를 찾지 못했습니다');
 return text;
 }
