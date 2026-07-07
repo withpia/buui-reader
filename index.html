@@ -41,6 +41,10 @@ header::after{content:'';position:absolute;bottom:0;left:0;right:0;height:3px;ba
 .env-slot.active{border-color:var(--accent)}
 .env-arrow{font-size:20px;color:var(--border);margin:6px 0;display:block}
 .env-korean{font-family:'Noto Serif KR',serif;font-size:28px;font-weight:600;color:var(--accent);letter-spacing:6px;min-height:42px}
+/* 인식 후보 칩 */
+.cand-row{display:none;flex-wrap:wrap;justify-content:center;gap:6px;margin-top:12px}
+.cand-chip{padding:6px 12px;border:1.5px solid var(--border);border-radius:16px;background:transparent;color:var(--ink);font-family:'Noto Serif KR',serif;font-size:14px;cursor:pointer;transition:all .15s}
+.cand-chip.sel{background:var(--accent);border-color:var(--accent);color:white;font-weight:600}
 /* 지우기 버튼 */
 .del-row{display:flex;gap:8px}
 .btn-del{flex:1;padding:10px;border:1.5px solid var(--border);border-radius:8px;background:transparent;color:var(--gray);font-size:13px;cursor:pointer;transition:all .15s}
@@ -161,6 +165,9 @@ header::after{content:'';position:absolute;bottom:0;left:0;right:0;height:3px;ba
 <span class="env-arrow">↓</span>
 <div class="env-korean" id="korean"> </div>
 </div>
+
+<!-- 인식 후보 (여러 개일 때) -->
+<div class="cand-row" id="candRow"></div>
 
 <!-- 지우기 -->
 <div class="del-row">
@@ -808,15 +815,17 @@ reader.readAsDataURL(file);
 
 // Claude Vision API 호출 — 봉투 이름 판독 (세로쓰기 + 붓글씨 대응)
 async function callClaudeVision(base64, apiKey){
-const prompt = `이 이미지는 부의금(조의금) 봉투입니다. 봉투에 적힌 사람 이름을 정확히 읽어주세요.
+const prompt = `이 이미지는 부의금(조의금) 봉투 또는 손글씨로 쓴 이름입니다. 여기 적힌 사람 이름을 읽어주세요.
 
 주의사항:
 - 이름은 세로로 쓰여 있는 경우가 많습니다. 세로쓰기라면 위에서 아래로, (여러 줄이면) 오른쪽에서 왼쪽 순서로 읽으세요.
 - 인쇄체가 아닌 붓글씨(초서/행서 등 흘려 쓴 글씨)도 최대한 정확히 판독하세요.
 - 賻儀, 謹弔, 拜上, 謹拜 같은 인사말/의례 문구는 이름이 아니니 제외하고, 실제 사람 이름(성+이름)만 찾아주세요.
 - 한자 성 + 한글 이름이 섞여 있는 경우도 있습니다.
-- 이미지 안에 이름처럼 보이는 글자 묶음이 여러 개 있을 수 있습니다. 이 경우 화면 중앙에 위치하고 가장 크고 두드러지게 쓰인 이름 하나를 선택하세요. 위쪽이나 아래쪽 가장자리에 작게 쓰인 다른 이름은 무시하세요.
-- 다른 설명 없이, 최종 선택한 이름 글자만 한 줄로 출력하세요.`;
+- 이미지 안에 이름처럼 보이는 글자 묶음이 여러 개 있을 수 있습니다. 이 경우 화면 중앙에 위치하고 가장 크고 두드러지게 쓰인 이름 하나를 기준으로 판독하세요.
+- 한 글자 전체가 바로 확신이 안 서면, 좌우 또는 상하 부수(부분)를 나눠서 각각 따로 살펴본 뒤 조합해서 판단하세요. 예를 들어 왼쪽 부수가 示(보일 시)인지 禾(벼 화)인지, 오른쪽 부수가 어떤 모양인지 따로 뜯어본 다음, 그 조합에 맞는 실제 존재하는 한자를 떠올려 후보로 삼으세요.
+- 글자가 흘려 쓰여 있어 한 글자라도 확신이 낮으면, 가능성 있는 판독 후보를 최대 5개까지 제시하세요. 확실하면 1개만 출력해도 됩니다.
+- 각 후보는 한 줄에 하나씩, 가장 가능성 높은 순서로 출력하세요. 번호, 설명 없이 이름 글자만 줄바꿈으로 구분해 출력하세요.`;
 
 const res = await fetch('https://api.anthropic.com/v1/messages', {
 method: 'POST',
@@ -853,76 +862,116 @@ if(!text) throw new Error('텍스트를 찾지 못했습니다');
 return text;
 }
 
-// 인사말/의례 문구로 흔히 쓰이는 한자 — 이름 후보에서 제외
-const CEREMONY_WORDS = ['賻儀','謹弔','拜上','謹拜','哭拜','再拜',
-'謹悼','追慕','追悼','弔問','弔慰','弔意','奠儀','香典','謹啓','敬弔',
-'謹呈','薄禮','薄儀','儀','謹','拜','上','弔','奠','悼'];
-// 인사말로 흔히 쓰이는 한글 문구 — 이름 후보에서 제외
-const CEREMONY_HANGUL = ['올림','드림','근조','부의','삼가','가족일동','일동','배상','근정','드립니다'];
-
-// Vision API 원문 텍스트에서 이름 후보를 추출
-// 세 가지 경우를 구분: ①한자만 ②한자(성)+한글(이름) 섞임 ③한글만
-function extractNameFromOCR(rawText){
-const lines = rawText.split('\n').map(l => l.trim()).filter(Boolean);
-
-for(const line of lines){
+// 한 줄(하나의 판독 후보)을 분류: ①한자만 ②한자(성)+한글(이름) 섞임 ③한글만
+function classifyLine(line){
 let hanChars = (line.match(/[\u4e00-\u9fff]/g) || []).join('');
 let hangulChars = (line.match(/[\uac00-\ud7a3]/g) || []).join('');
 
 for(const w of CEREMONY_WORDS){ hanChars = hanChars.split(w).join(''); }
 for(const w of CEREMONY_HANGUL){ hangulChars = hangulChars.split(w).join(''); }
 
-// ① 한자만 2~4글자 (한글 없음) — 전형적인 한자 이름
 if(hanChars.length >= 2 && hanChars.length <= 4 && hangulChars.length === 0){
 return { type:'hanja', hanja: hanChars.slice(0,3) };
 }
-// ② 한자 1글자(성) + 한글 1~2글자(이름) — 성만 한자, 이름은 이미 한글
 if(hanChars.length === 1 && hangulChars.length >= 1 && hangulChars.length <= 2){
 return { type:'mixed', surnameHan: hanChars, givenHangul: hangulChars };
 }
-// ③ 한글만 2~4글자 — 성씨도 이름도 순한글 (또는 한자 인식 실패)
 if(hanChars.length === 0 && hangulChars.length >= 2 && hangulChars.length <= 4){
 return { type:'hangul', hangul: hangulChars.slice(0,3) };
-}
 }
 return null;
 }
 
-function applyVisionResult(rawText){
-const result = extractNameFromOCR(rawText);
-
-if(!result){
-toast('이름을 찾지 못했어요. 다시 촬영하거나 직접 선택해 주세요');
-console.log('OCR 원문:', rawText);
-return;
+// Claude Vision 응답 원문(줄바꿈으로 구분된 후보들)에서 유효한 이름 후보를 최대 5개까지 추출
+function parseCandidates(rawText){
+const lines = rawText.split('\n').map(l => l.trim()).filter(Boolean);
+const candidates = [];
+const seen = new Set();
+for(const line of lines){
+const c = classifyLine(line);
+if(!c) continue;
+const key = c.type + ':' + (c.hanja || c.hangul || (c.surnameHan + '|' + c.givenHangul));
+if(seen.has(key)) continue;
+seen.add(key);
+candidates.push(c);
+if(candidates.length >= 5) break;
+}
+return candidates;
 }
 
+function candidateLabel(c){
+if(c.type === 'hanja'){
+const hChars = Array.from(c.hanja);
+const kChars = hChars.map(h => (ALL.find(item => item.h === h) || {}).k || '?');
+return c.hanja + (kChars.includes('?') ? '' : '(' + kChars.join('') + ')');
+}
+if(c.type === 'mixed'){
+const surnameK = (SUNG.find(([h])=>h===c.surnameHan) || [null,'?'])[1];
+return c.surnameHan + '(' + surnameK + ')' + c.givenHangul;
+}
+return c.hangul;
+}
+
+let lastCandidates = [];
+
+function renderCandidateChips(){
+const row = document.getElementById('candRow');
+if(lastCandidates.length <= 1){
+row.style.display = 'none';
+row.innerHTML = '';
+return;
+}
+row.innerHTML = lastCandidates.map((c,i) =>
+`<button class="cand-chip${i===0?' sel':''}" onclick="applyCandidate(${i})">${candidateLabel(c)}</button>`
+).join('');
+row.style.display = 'flex';
+}
+
+function applyCandidate(idx){
+const c = lastCandidates[idx];
+if(!c) return;
 delAll();
 
-if(result.type === 'hanja'){
-const hChars = Array.from(result.hanja);
+if(c.type === 'hanja'){
+const hChars = Array.from(c.hanja);
 const kChars = hChars.map(h => (ALL.find(item => item.h === h) || {}).k || '?');
 for(let i=0;i<hChars.length;i++){ slots[i]=hChars[i]; slotK[i]=kChars[i]; }
 renderSlots(); setActive(Math.min(hChars.length,2));
 const hasUnknown = kChars.includes('?');
-toast('✓ 인식됨: ' + result.hanja + (hasUnknown ? ' (일부 음독 불명 — 확인)' : ' ('+kChars.join('')+')'));
+toast('✓ 후보 '+(idx+1)+': ' + c.hanja + (hasUnknown ? ' (일부 음독 불명 — 확인)' : ' ('+kChars.join('')+')'));
 
-}else if(result.type === 'mixed'){
-const surnameK = (SUNG.find(([h])=>h===result.surnameHan) || [null,'?'])[1];
-slots[0] = result.surnameHan; slotK[0] = surnameK;
-const givenChars = Array.from(result.givenHangul);
-for(let i=0;i<givenChars.length;i++){
-slots[i+1] = givenChars[i]; slotK[i+1] = givenChars[i];
-}
+}else if(c.type === 'mixed'){
+const surnameK = (SUNG.find(([h])=>h===c.surnameHan) || [null,'?'])[1];
+slots[0] = c.surnameHan; slotK[0] = surnameK;
+const givenChars = Array.from(c.givenHangul);
+for(let i=0;i<givenChars.length;i++){ slots[i+1] = givenChars[i]; slotK[i+1] = givenChars[i]; }
 renderSlots(); setActive(Math.min(givenChars.length+1,2));
-toast('✓ 인식됨: 성 '+result.surnameHan+'('+surnameK+') + 이름 '+result.givenHangul+' — 확인해 주세요');
+toast('✓ 후보 '+(idx+1)+': 성 '+c.surnameHan+'('+surnameK+') + 이름 '+c.givenHangul);
 
-}else if(result.type === 'hangul'){
-const chars = Array.from(result.hangul);
+}else if(c.type === 'hangul'){
+const chars = Array.from(c.hangul);
 for(let i=0;i<chars.length;i++){ slots[i]=chars[i]; slotK[i]=chars[i]; }
 renderSlots(); setActive(Math.min(chars.length,2));
-toast('✓ 한글 이름 인식: ' + result.hangul + ' — 성씨 한자는 직접 확인해 주세요');
+toast('✓ 후보 '+(idx+1)+' (한글): ' + c.hangul);
 }
+
+document.querySelectorAll('#candRow .cand-chip').forEach((el,i)=>el.classList.toggle('sel', i===idx));
+}
+
+function applyVisionResult(rawText){
+const candidates = parseCandidates(rawText);
+
+if(!candidates.length){
+toast('이름을 찾지 못했어요. 다시 촬영하거나 직접 선택해 주세요');
+console.log('OCR 원문:', rawText);
+lastCandidates = [];
+document.getElementById('candRow').style.display = 'none';
+return;
+}
+
+lastCandidates = candidates;
+applyCandidate(0);
+renderCandidateChips();
 }
 
 badge();
